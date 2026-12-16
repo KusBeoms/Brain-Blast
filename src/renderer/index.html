@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>기억폭탄</title>
+  <link rel="stylesheet" href="fonts/index.css">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="exam-toggle" class="icon-button header-button" type="button" aria-expanded="false" aria-label="시험과 과목" title="시험과 과목 (⌘ B)"></button>
+    <button id="home-toggle" class="logo-button" type="button" aria-label="홈으로" title="홈으로"><img src="assets/logo.png" alt=""></button>
+    <button id="study-toggle" class="icon-button header-button" type="button" aria-expanded="false" aria-label="학습 방법" title="학습 방법 (⌘ ⌥ B)"></button>
+  </header>
+  <main id="view" tabindex="-1" aria-label="앱 콘텐츠"></main>
+  <div class="edge edge-left" data-edge="left" aria-hidden="true"></div>
+  <div class="edge edge-right" data-edge="right" aria-hidden="true"></div>
+  <div id="overlays"></div>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <div id="status" role="status" aria-live="polite"></div>
+</body>
+</html>

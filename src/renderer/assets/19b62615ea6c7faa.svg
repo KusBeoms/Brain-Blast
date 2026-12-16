@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="23" height="23" viewBox="0 0 23 23" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="cards">
+<mask id="stroke0_0_454" fill="white">
+<path d="M17.25 5.75H7.66667C6.60812 5.75 5.75 6.60812 5.75 7.66667V18.2083C5.75 19.2669 6.60812 20.125 7.66667 20.125H17.25C18.3085 20.125 19.1667 19.2669 19.1667 18.2083V7.66667C19.1667 6.60812 18.3085 5.75 17.25 5.75Z"/>
+</mask>
+<path id="Vector" d="M7.66667 5.75H17.25C18.3085 5.75 19.1667 6.60812 19.1667 7.66667V18.2083C19.1667 19.2669 18.3085 20.125 17.25 20.125H7.66667C6.60812 20.125 5.75 19.2669 5.75 18.2083V7.66667C5.75 6.60812 6.60812 5.75 7.66667 5.75Z" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke="#B80B41" mask="url(#stroke0_0_454)"/>
+<path id="Vector_2" d="M15.8125 2.875H5.75C4.9875 2.875 4.25624 3.1779 3.71707 3.71707C3.1779 4.25624 2.875 4.9875 2.875 5.75V16.2917M8.625 10.5417H16.2917M8.625 14.375H14.375" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#B80B41"/>
+</g>
+</svg>

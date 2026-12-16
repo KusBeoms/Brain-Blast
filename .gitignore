@@ -1,0 +1,33 @@
+# Dependencies and generated output
+/node_modules/
+/dist/
+/release/
+/coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# macOS metadata
+.DS_Store
+._*
+
+# Local configuration and study data
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Local editor and agent settings
+/.vscode/
+/.omc/
+/.claude/
+
+# Planning files and the prompt bundled in the app
+/plans/*
+!/plans/기억폭탄_AI_과목_제작_요청문_예시.md

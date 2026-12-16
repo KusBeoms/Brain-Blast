@@ -1,0 +1,7 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="21" height="21" viewBox="0 0 21 21" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="cards">
+<rect width="21" height="21" fill="white"/>
+<path id="Vector" d="M7 5.25H15.75C16.7165 5.25 17.5 6.0335 17.5 7V16.625C17.5 17.5915 16.7165 18.375 15.75 18.375H7C6.0335 18.375 5.25 17.5915 5.25 16.625V7C5.25 6.0335 6.0335 5.25 7 5.25Z" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" stroke="#B80B41"/>
+<path id="Vector_2" d="M14.4375 2.625H5.25C4.55381 2.625 3.88613 2.90156 3.39384 3.39384C2.90156 3.88613 2.625 4.55381 2.625 5.25V14.875M7.875 9.625H14.875M7.875 13.125H13.125" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" stroke="#B80B41"/>
+</g>
+</svg>

@@ -1,0 +1,62 @@
+{
+  "name": "brain-blast",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Offline macOS exam study app",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "clean": "rm -rf dist release",
+    "build": "tsc -p tsconfig.json && node scripts/copy-renderer.cjs",
+    "start": "npm run build && electron .",
+    "test": "vitest run test",
+    "test:watch": "vitest",
+    "package:mac": "npm run build && electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/noto-sans-kr": "^5.3.2",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@types/adm-zip": "^0.5.7",
+    "@types/node": "^24.0.10",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "kr.brainblast.app",
+    "productName": "Brain Blast",
+    "files": [
+      "dist/main/**/*",
+      "dist/preload/**/*",
+      "dist/shared/**/*",
+      "dist/services/**/*",
+      "dist/renderer/**/*",
+      "dist/course-kit/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.education",
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "CFBundleDisplayName": "기억폭탄"
+      }
+    },
+    "directories": {
+      "output": "release"
+    },
+    "artifactName": "Brain-Blast-${version}-${arch}.${ext}"
+  },
+  "engines": {
+    "node": ">=24.22.0"
+  }
+}
