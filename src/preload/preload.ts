@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { BrainBlastAPI } from '../shared/contracts';
+import type { BrainBlastAPI, UpdateStatus } from '../shared/contracts';
 
 const api: BrainBlastAPI = {
   exams:{
@@ -39,7 +39,15 @@ const api: BrainBlastAPI = {
     setPreferences:p=>ipcRenderer.invoke('system:set-preferences',p),
     backup:()=>ipcRenderer.invoke('system:backup'),
     restore:()=>ipcRenderer.invoke('system:restore'),
-    sample:()=>ipcRenderer.invoke('system:sample')
+    sample:()=>ipcRenderer.invoke('system:sample'),
+    updateStatus:()=>ipcRenderer.invoke('system:update-status'),
+    checkForUpdates:()=>ipcRenderer.invoke('system:check-for-updates'),
+    installUpdate:()=>ipcRenderer.invoke('system:install-update'),
+    onUpdateStatus:listener=>{
+      const receive = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => listener(status);
+      ipcRenderer.on('system:update-status-changed', receive);
+      return () => { ipcRenderer.removeListener('system:update-status-changed', receive); };
+    }
   }
 };
 contextBridge.exposeInMainWorld('brainBlast',api);

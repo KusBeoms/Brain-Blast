@@ -1,5 +1,5 @@
 import type {
-  CourseDetails, ExamRecord, ExamSubjectSummary, ImportPreview, ModeName, Preferences, StudyOptions, StudyOverview, StudySession
+  CourseDetails, ExamRecord, ExamSubjectSummary, ImportPreview, ModeName, Preferences, StudyOptions, StudyOverview, StudySession, UpdateStatus
 } from '../shared/contracts';
 import { action, arr, clock, esc, examDate, icon, iconButton, modeNames, modes, obj, remaining, str } from './ui.js';
 import { answerText, explanation, feedbackFor, initialQuestionState, pairValues, questionInput, stepText } from './questions.js';
@@ -14,6 +14,7 @@ const leftButton = document.querySelector<HTMLButtonElement>('#exam-toggle')!;
 const rightButton = document.querySelector<HTMLButtonElement>('#study-toggle')!;
 
 let preferences: Preferences = { theme: 'light', reminderMinutes: null, sleepStart: null, sleepEnd: null };
+let updateStatus: UpdateStatus | undefined;
 let exams: ExamRecord[] = [];
 let subjects = new Map<string, ExamSubjectSummary[]>();
 let selectedExamId = '';
@@ -251,6 +252,58 @@ function summary(): string {
     ${summaryIndex+1 < items.length ? iconButton('down','다음 요약','summary-next') : ''}${iconButton('quizStart','퀴즈로 복습','quick-study','primary')}</div></section>`;
 }
 
+function updatePanel(): string {
+  if (!updateStatus) return '';
+  const state = updateStatus;
+  let message: string;
+  let control = '';
+  switch (state.phase) {
+    case 'unavailable': message = '이 빌드는 GitHub 업데이트에 연결되어 있지 않아요.'; break;
+    case 'idle': message = 'GitHub Releases에서 새 버전을 확인할 수 있어요.'; break;
+    case 'checking': message = '새 버전을 확인하고 있어요.'; break;
+    case 'up-to-date': message = '최신 버전을 사용 중이에요.'; break;
+    case 'error': message = '업데이트를 완료하지 못했어요. 인터넷 연결을 확인하고 다시 시도하세요.'; break;
+    case 'downloading':
+      message = `v${state.version} 다운로드 중${state.percent === undefined ? '' : ` · ${state.percent}%`}`;
+      break;
+    case 'ready':
+      message = `v${state.version} 설치 준비가 끝났어요.`;
+      control = action('재시작해 설치', 'confirm-update-install', 'button primary');
+      break;
+    case 'installing': message = `v${state.version} 설치를 시작하고 있어요.`; break;
+  }
+  if (['idle', 'up-to-date', 'error'].includes(state.phase)) {
+    control = action('업데이트 확인', 'check-updates');
+  }
+  const autoCheck = preferences.autoCheckUpdates !== false;
+  const toggle = state.phase === 'unavailable' ? '' : action(
+    '자동 확인', 'toggle-update-checks', 'button', `aria-pressed="${autoCheck}" title="${autoCheck ? '자동 확인 켜짐' : '자동 확인 꺼짐'}"`
+  );
+  return `<section class="setting-row update-setting">
+    <div><h3>앱 업데이트 <small class="muted">v${esc(state.currentVersion)}</small></h3>
+    <p class="muted update-message" role="status">${esc(message)}</p></div>
+    <div class="tools">${toggle}${control}</div>
+  </section>`;
+}
+
+function setUpdateStatus(status: UpdateStatus): void {
+  const wasReady = updateStatus?.phase === 'ready';
+  updateStatus = status;
+  const panel = document.querySelector('#updates-panel');
+  if (panel) {
+    const active = document.activeElement;
+    const focusedAction = active instanceof HTMLElement && panel.contains(active) ? active.dataset.action : undefined;
+    panel.innerHTML = updatePanel();
+    if (focusedAction) {
+      Array.from(panel.querySelectorAll<HTMLButtonElement>('button'))
+        .find(button=>button.dataset.action===focusedAction)?.focus({preventScroll:true});
+    }
+  }
+  if (!wasReady && status.phase === 'ready' && page !== 'settings') {
+    notify(`v${status.version} 설치 준비가 끝났어요. 설정에서 재시작할 수 있어요.`);
+  }
+}
+
 function settings(): string {
   return `<section class="page narrow settings"><h1>설정</h1><div class="settings-stack">
     <div class="setting-row"><b>화면 테마</b><div class="tools">${iconButton('sun','라이트 모드','theme-light',dark() ? '' : 'primary',`aria-pressed="${!dark()}"`)}
@@ -258,6 +311,7 @@ function settings(): string {
     <div class="setting-row"><b>시험 알림</b>${action(preferences.reminderMinutes === null ? '설정' : `시험 ${preferences.reminderMinutes}분 전`,'reminder','text-button')}</div>
     <div class="shortcuts"><h3>사이드바 단축키</h3><div class="shortcut">시험 · 과목 <kbd>⌘ B</kbd></div><div class="shortcut">학습 방법 <kbd>⌘ ⌥ B</kbd></div></div>
     <div class="setting-row"><b>로컬 데이터</b><div class="tools">${action('백업','backup','button')}${action('복원','restore-confirm','button')}</div></div>
+    <div id="updates-panel">${updatePanel()}</div>
     </div>${iconButton('back','설정에서 나가기','settings-back')}</section>`;
 }
 
@@ -568,6 +622,18 @@ async function handleAction(element: HTMLElement): Promise<void> {
       <label>취침 시각<input name="sleepStart" type="time" value="${esc(preferences.sleepStart)}"></label><label>기상 시각<input name="sleepEnd" type="time" value="${esc(preferences.sleepEnd)}"></label>
       <div class="dialog-actions"><button class="button primary" type="submit">저장</button></div></form>`); break;
     case 'backup': if (await api.system.backup()) notify('백업 파일을 저장했어요.'); break;
+    case 'check-updates': await api.system.checkForUpdates(); break;
+    case 'toggle-update-checks':
+      preferences = await api.system.setPreferences({ ...preferences, autoCheckUpdates: preferences.autoCheckUpdates === false });
+      if (updateStatus) setUpdateStatus(updateStatus);
+      break;
+    case 'confirm-update-install':
+      confirm('앱 업데이트', '설치하려면 앱을 재시작해야 합니다. 제출하지 않은 답안이 있다면 먼저 저장해 주세요.', '재시작해 설치', 'install-update');
+      break;
+    case 'install-update':
+      await api.system.installUpdate();
+      modal.close();
+      break;
     case 'restore-confirm': confirm('백업 복원','선택한 백업으로 이 Mac의 시험과 학습 기록을 교체할까요?','백업 선택','restore'); break;
     case 'restore':
       if (await api.system.restore()) { study=null; preferences=await api.system.preferences(); modal.close(); await refresh(); showPage('home'); notify('백업을 복원했어요.'); } break;
@@ -734,4 +800,7 @@ document.addEventListener('drop',event=>{
 });
 modal.addEventListener('close',()=>{pendingZip=undefined;importingFor='';replacing='';});
 window.setInterval(tick,500);
+const stopWatchingUpdates = api.system.onUpdateStatus(setUpdateStatus);
+window.addEventListener('pagehide', stopWatchingUpdates, { once: true });
+void api.system.updateStatus().then(setUpdateStatus, () => {});
 void run(async()=>{preferences=await api.system.preferences();await refresh();render();});

@@ -230,6 +230,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .setting-row .tools { gap: 14px; }
 .setting-row .icon-button { background: var(--paper); }
 .setting-row .icon-button.primary { background: var(--yellow); }
+.update-setting { border-top: 1px solid var(--line); }
+.update-setting h3 small { margin-left: 5px; font-weight: 500; }
+.update-setting .tools { justify-content: flex-end; flex: 0 0 auto; }
+.update-message { font-size: 13px; }
+.update-setting button[aria-pressed="true"] { background: var(--soft); }
 .shortcuts { padding: 20px 0 26px; display: grid; gap: 8px; }
 .shortcut { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 14px; }
 .settings > .icon-button { margin-top: 24px; }

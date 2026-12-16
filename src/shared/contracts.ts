@@ -102,7 +102,15 @@ export interface Preferences {
   reminderMinutes: number | null;
   sleepStart: string | null;
   sleepEnd: string | null;
+  autoCheckUpdates?: boolean;
 }
+
+export type UpdateState =
+  | { phase: 'unavailable' | 'idle' | 'checking' | 'up-to-date' | 'error' }
+  | { phase: 'downloading'; version: string; percent?: number }
+  | { phase: 'ready' | 'installing'; version: string };
+
+export type UpdateStatus = UpdateState & { currentVersion: string };
 
 export interface SubjectOptions {
   name: string;
@@ -171,6 +179,10 @@ export interface BrainBlastAPI {
     backup(): Promise<boolean>;
     restore(): Promise<boolean>;
     sample(): Promise<ExamRecord>;
+    updateStatus(): Promise<UpdateStatus>;
+    checkForUpdates(): Promise<void>;
+    installUpdate(): Promise<void>;
+    onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
   };
 }
 

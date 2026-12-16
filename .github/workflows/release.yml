@@ -1,0 +1,70 @@
+name: Release macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    env:
+      REPO_IS_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate stable release tag and repository visibility
+        shell: bash
+        run: |
+          expected="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF_NAME" != "$expected" || ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The stable release tag must match package.json: $expected"
+            exit 1
+          fi
+          if [[ "$REPO_IS_PRIVATE" != "false" ]]; then
+            echo "::error::The update feed requires a public GitHub Releases repository."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm test
+      - name: Build, sign, and notarize Apple Silicon packages
+        run: npm run package:github
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify update artifacts and the Developer ID signature
+        shell: bash
+        run: |
+          app='release/github/mac-arm64/Brain Blast.app'
+          artifact="release/github/Brain-Blast-${GITHUB_REF_NAME#v}-arm64"
+          test -s "$artifact.dmg"
+          test -s "$artifact.zip"
+          test -s "$artifact.zip.blockmap"
+          test -s "$artifact.dmg.blockmap"
+          test -s release/github/latest-mac.yml
+          test -s "$app/Contents/Resources/app-update.yml"
+          codesign --verify --deep --strict -R='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
+          xcrun stapler validate "$app"
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          artifact="release/github/Brain-Blast-${GITHUB_REF_NAME#v}-arm64"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            "$artifact.dmg" "$artifact.dmg.blockmap" "$artifact.zip" "$artifact.zip.blockmap" release/github/latest-mac.yml

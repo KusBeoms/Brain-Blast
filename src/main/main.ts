@@ -1,17 +1,23 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, session } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AdmZip from 'adm-zip';
+import { autoUpdater } from 'electron-updater';
 import { openDatabase } from '../services/database';
 import { AppService } from '../services/app-service';
 import { restoreBackup, saveBackup } from '../services/backup';
+import { AppUpdates } from './updates';
 
 let service: AppService;
 let database: ReturnType<typeof openDatabase>;
 let dbPath: string;
 let reminderTimer: NodeJS.Timeout | undefined;
+let updateStartup: NodeJS.Timeout | undefined;
+let updateTimer: NodeJS.Timeout | undefined;
+let updates: AppUpdates;
 const rendererPath=path.join(__dirname,'../renderer/index.html');
 const rendererUrl=pathToFileURL(rendererPath).href;
 const courseKitPath = path.join(__dirname, '../course-kit');
@@ -68,8 +74,17 @@ function registerHandlers(): void {
   handle('study:finish',(_e,id)=>service.finishStudy(id));
   handle('study:overview',(_e,id)=>service.overview(id));
   handle('system:preferences',()=>service.preferences());
-  handle('system:set-preferences',(_e,p)=>{ const result=service.setPreferences(p); sendReminders(); return result; });
+  handle('system:set-preferences',(_e,p)=>{
+    const autoCheckWasOff = service.preferences().autoCheckUpdates === false;
+    const result = service.setPreferences(p);
+    if (autoCheckWasOff && result.autoCheckUpdates) void updates.check();
+    sendReminders();
+    return result;
+  });
   handle('system:sample',()=>service.addSample());
+  handle('system:update-status', () => updates.status);
+  handle('system:check-for-updates', () => { void updates.check(); });
+  handle('system:install-update', () => updates.install());
   handle('system:choose-course-zip',async event=>{
     const win=owner(event);
     const opts: Electron.OpenDialogOptions={title:'과목 파일 선택',properties:['openFile'],filters:[{name:'기억폭탄 과목 자료',extensions:['zip','json']}]};
@@ -144,6 +159,20 @@ else {
     dbPath=path.join(app.getPath('userData'),'brain-blast.sqlite3');
     database=openDatabase(dbPath);
     service=new AppService(database);
+    const hasUpdateFeed = process.platform === 'darwin' && app.isPackaged &&
+      existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+    updates = new AppUpdates(hasUpdateFeed ? autoUpdater : null, app.getVersion(), status => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.webContents.getURL() === rendererUrl) window.webContents.send('system:update-status-changed', status);
+      }
+    });
+    if (hasUpdateFeed) {
+      const checkAutomatically = () => {
+        if (service.preferences().autoCheckUpdates !== false) void updates.check();
+      };
+      updateStartup = setTimeout(checkAutomatically, 10_000);
+      updateTimer = setInterval(checkAutomatically, 6 * 60 * 60 * 1000);
+    }
     registerHandlers();
     createWindow();
     sendReminders();
@@ -152,4 +181,9 @@ else {
   }).catch(error=>{dialog.showErrorBox('기억폭탄을 시작할 수 없습니다',String(error));app.quit();});
 }
 app.on('window-all-closed',()=>{if (process.platform!=='darwin') app.quit();});
-app.on('will-quit',()=>{clearInterval(reminderTimer);database?.close();});
+app.on('will-quit',()=>{
+  clearInterval(reminderTimer);
+  clearTimeout(updateStartup);
+  clearInterval(updateTimer);
+  database?.close();
+});

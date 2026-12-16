@@ -22,7 +22,7 @@ type UnitRow = { dataset_id: string; document_json: string; revision: number; ma
 type History = { dataset_id: string; question_id: string; correct: number | null; answered_at: string; streak: number };
 type Item = { id: string; revision: number; question: StudyQuestion; points: number; family: string; estimate: number };
 type ItemRow = { item_json: string; dataset_id: string; question_id: string; revision: number };
-const DEFAULTS: Preferences = { theme:'light',reminderMinutes:null,sleepStart:null,sleepEnd:null };
+const DEFAULTS: Preferences = { theme:'light',reminderMinutes:null,sleepStart:null,sleepEnd:null,autoCheckUpdates:true };
 
 function examRecord(r: ExamRow): ExamRecord {
   return { id:r.id,name:r.name,startsAt:r.starts_at,archived:!!r.archived,pinned:!!r.pinned,createdAt:r.created_at,updatedAt:r.updated_at };
@@ -328,7 +328,10 @@ export class AppService {
     if (!['light','dark'].includes(p.theme) || !time(p.sleepStart) || !time(p.sleepEnd) || Boolean(p.sleepStart)!==Boolean(p.sleepEnd)
       || (p.reminderMinutes!==null && (!Number.isInteger(p.reminderMinutes) || p.reminderMinutes<1 || p.reminderMinutes>1440)))
       throw new Error('알림 또는 취침·기상 시각을 확인해 주세요.');
-    const saved={theme:p.theme,reminderMinutes:p.reminderMinutes,sleepStart:p.sleepStart,sleepEnd:p.sleepEnd};
+    const saved = {
+      theme:p.theme,reminderMinutes:p.reminderMinutes,sleepStart:p.sleepStart,sleepEnd:p.sleepEnd,
+      autoCheckUpdates:p.autoCheckUpdates === undefined ? this.preferences().autoCheckUpdates : p.autoCheckUpdates !== false
+    };
     this.db.prepare('INSERT INTO preferences(id,document_json) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET document_json=excluded.document_json')
       .run(JSON.stringify(saved));
     return saved;

@@ -1,6 +1,6 @@
 {
   "name": "brain-blast",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Offline macOS exam study app",
   "main": "dist/main/main.js",
@@ -10,10 +10,12 @@
     "start": "npm run build && electron .",
     "test": "vitest run test",
     "test:watch": "vitest",
-    "package:mac": "npm run build && electron-builder --mac --publish never"
+    "package:mac": "npm run build && electron-builder --mac --publish never",
+    "package:github": "npm run build && electron-builder --config build/github-release.cjs --mac --arm64 --publish never"
   },
   "dependencies": {
-    "adm-zip": "^0.6.1"
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.12"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",
@@ -54,9 +56,15 @@
     "directories": {
       "output": "release"
     },
-    "artifactName": "Brain-Blast-${version}-${arch}.${ext}"
+    "artifactName": "Brain-Blast-${version}-${arch}.${ext}",
+    "publish": null
   },
   "engines": {
     "node": ">=24.22.0"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }
