@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import AdmZip from 'adm-zip';
 import type {
   CourseDetails, CourseManifest, ExamRecord, ExamSubjectSummary, GradeResult, ImportPreview, ImportResult,
-  ModeName, Preferences, StudyOptions, StudyOverview, StudyQuestion, StudySession, SubjectOptions, SubjectRecord, UnitDocument
+  MockAnswerResult, ModeName, Preferences, StudyOptions, StudyOverview, StudyQuestion, StudySession, SubjectOptions, SubjectRecord, UnitDocument
 } from '../shared/contracts';
 import { object } from './course-validation';
 import { MODE_NAMES } from '../shared/contracts';
@@ -19,9 +19,11 @@ const intervals = [10,60,180];
 type ExamRow = { id: string; name: string; starts_at: string | null; archived: number; pinned: number; created_at: string; updated_at: string };
 type SubjectRow = { dataset_id: string; name: string; revision: number; unit_count: number; question_count: number; created_at: string };
 type UnitRow = { dataset_id: string; document_json: string; revision: number; manifest_json: string };
-type History = { dataset_id: string; question_id: string; correct: number | null; answered_at: string; streak: number };
+type History = { dataset_id: string; question_id: string; correct: number | null; card_assessment: 'known' | 'later' | null; answered_at: string; streak: number };
 type Item = { id: string; revision: number; question: StudyQuestion; points: number; family: string; estimate: number };
 type ItemRow = { item_json: string; dataset_id: string; question_id: string; revision: number };
+type MockDraftRow = ItemRow & { draft_json: string; current_revision: number };
+type MockResultRow = Pick<ItemRow, 'item_json'> & { item_id: string; answer_json: string };
 const DEFAULTS: Preferences = { theme:'light',reminderMinutes:null,sleepStart:null,sleepEnd:null,autoCheckUpdates:true };
 
 function examRecord(r: ExamRow): ExamRecord {
@@ -199,16 +201,16 @@ export class AppService {
 
   private history(examId: string): History[] {
     return this.db.prepare(`WITH ranked AS (
-      SELECT a.dataset_id,a.question_id,a.correct,a.answered_at,
+      SELECT a.dataset_id,a.question_id,a.correct,a.answered_at,json_extract(a.answer_json,'$.selfAssessment') card_assessment,
         ROW_NUMBER() OVER (PARTITION BY a.dataset_id,a.question_id ORDER BY a.id DESC) rank,
-        SUM(CASE WHEN a.correct=0 THEN 1 ELSE 0 END) OVER (
+        SUM(CASE WHEN a.correct=0 OR json_extract(a.answer_json,'$.selfAssessment')='later' THEN 1 ELSE 0 END) OVER (
           PARTITION BY a.dataset_id,a.question_id ORDER BY a.id DESC
           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) losses
       FROM answers a JOIN study_sessions s ON s.id=a.session_id
       JOIN exam_subjects es ON es.exam_id=s.exam_id AND es.dataset_id=a.dataset_id
       WHERE s.exam_id=?
-    ) SELECT dataset_id,question_id,correct,answered_at,
+    ) SELECT dataset_id,question_id,correct,card_assessment,answered_at,
       (SELECT count(*) FROM ranked r2 WHERE r2.dataset_id=r.dataset_id AND r2.question_id=r.question_id AND r2.losses=0) streak
       FROM ranked r WHERE rank=1 ORDER BY answered_at DESC`).all(examId) as History[];
   }
@@ -221,9 +223,38 @@ export class AppService {
       JOIN datasets d ON d.dataset_id=a.dataset_id JOIN units u ON u.dataset_id=d.dataset_id
       JOIN json_each(u.document_json,'$.questions') q ON json_extract(q.value,'$.id')=a.question_id
       WHERE s.exam_id=? ORDER BY a.id DESC LIMIT 1`).get(examId) as { dataset_id: string; subject: string; unit: string; mode: ModeName } | undefined;
-    const dates=history.map(dueAt).sort((a,b)=>a-b);
-    return { recent:recent ? {datasetId:recent.dataset_id,subject:recent.subject,unit:recent.unit,mode:recent.mode} : null,
-      due:dates.filter(date=>date<=Date.now()).length,nextDue:dates.length ? new Date(dates[0]).toISOString() : null };
+    const eligible = new Map<string, ModeName>();
+    const units = this.db.prepare(`SELECT u.dataset_id,u.document_json,d.manifest_json FROM exam_subjects es
+      JOIN units u ON es.dataset_id=u.dataset_id JOIN datasets d ON d.dataset_id=u.dataset_id WHERE es.exam_id=?`).all(examId) as UnitRow[];
+    const disabled = new Map([...new Set(units.map(unit => unit.dataset_id))]
+      .map(id => [id, new Set(this.subjectOptions(examId,id)?.disabledModes)]));
+    for (const unit of units) {
+      const manifest = JSON.parse(unit.manifest_json) as CourseManifest;
+      const document = JSON.parse(unit.document_json) as UnitDocument;
+      for (const question of document.questions ?? []) {
+        const mode = question.mode as ModeName;
+        if (typeof question.id === 'string' && MODE_NAMES.includes(mode) &&
+            manifest.modePlan?.[mode]?.status !== 'off' && !disabled.get(unit.dataset_id)?.has(mode)) {
+          eligible.set(datasetQuestionKey(unit.dataset_id,question.id),mode);
+        }
+      }
+    }
+    let due = 0, dueCards = 0, nextDue = Infinity, nextUpcomingDue = Infinity;
+    const now = Date.now();
+    for (const state of history) {
+      const mode = eligible.get(datasetQuestionKey(state.dataset_id,state.question_id));
+      if (!mode) continue;
+      const date = dueAt(state);
+      nextDue = Math.min(nextDue,date);
+      if (date > now) { nextUpcomingDue = Math.min(nextUpcomingDue,date); continue; }
+      due++;
+      if (mode === 'flashcard') dueCards++;
+    }
+    return {
+      recent:recent ? {datasetId:recent.dataset_id,subject:recent.subject,unit:recent.unit,mode:recent.mode} : null,
+      due,dueCards,nextDue:Number.isFinite(nextDue) ? new Date(nextDue).toISOString() : null,
+      nextUpcomingDue:Number.isFinite(nextUpcomingDue) ? new Date(nextUpcomingDue).toISOString() : null
+    };
   }
   startStudy(examId: string,options: StudyOptions={}): StudySession {
     const exam=this.exam(examId);
@@ -244,7 +275,7 @@ export class AppService {
       for (const data of unit.questions ?? []) {
         const mode=data.mode as ModeName;
         if (typeof data.id!=='string' || !MODE_NAMES.includes(mode)) continue;
-        if (!mock && (course.modePlan?.[mode]?.status==='off' || disabled.get(row.dataset_id)?.has(mode) || (options.mode && options.mode!==mode) || (options.quick && !quickModes.has(mode)))) continue;
+        if (!mock && (course.modePlan?.[mode]?.status==='off' || disabled.get(row.dataset_id)?.has(mode) || (options.mode && options.mode!==mode) || (options.quick && !quickModes.has(mode)) || (options.review==='questions' && mode==='flashcard'))) continue;
         const key=datasetQuestionKey(row.dataset_id,data.id), state=states.get(key);
         const family=typeof data.familyId==='string' ? datasetQuestionKey(row.dataset_id,data.familyId) : '';
         if (state?.correct===0 && family) priorityFamilies.add(family);
@@ -258,9 +289,9 @@ export class AppService {
     const limit=Number.isFinite(options.limit) ? Math.min(100,Math.max(1,Math.floor(options.limit!))) : 5;
     const rank=(i: Item)=>{
       const state=states.get(datasetQuestionKey(i.question.datasetId,i.id));
-      if (state && dueAt(state)<=Date.now()) return 0;
+      if (state && dueAt(state)<=Date.now()) return state.card_assessment==='later' ? -1 : 0;
       if (!state && i.family && priorityFamilies.has(i.family)) return 1;
-      if (state?.correct===0) return 2;
+      if (state?.correct===0 || state?.card_assessment==='later') return 2;
       return state ? 4 : 3;
     };
     let selected: Item[];
@@ -308,15 +339,62 @@ export class AppService {
       answer={text:JSON.parse(String(previous.answer_json)),score:object(answer).score};
       grade=gradeAnswer(question.data,answer);
     }
+    this.recordAnswer(sessionId,row,answer,grade);
+    return grade;
+  }
+  private recordAnswer(sessionId: string, row: ItemRow, answer: unknown, grade: GradeResult): void {
     this.db.prepare(`INSERT INTO answers(session_id,dataset_id,question_id,answer_json,correct,score,max_score,answered_at)
       VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(session_id,dataset_id,question_id) DO UPDATE SET
       answer_json=excluded.answer_json,correct=excluded.correct,score=excluded.score,max_score=excluded.max_score,answered_at=excluded.answered_at`)
       .run(sessionId,row.dataset_id,row.question_id,JSON.stringify(answer ?? null),grade.correct===null ? null : Number(grade.correct),grade.score,grade.maxScore,nowIso());
-    return grade;
+  }
+  saveMockDraft(sessionId: string, questionId: string, answer: unknown, check = false): GradeResult | null {
+    return inTransaction(this.db, () => {
+      const item = this.db.prepare(`SELECT i.item_json,i.revision,d.revision current_revision,t.reveal
+        FROM study_items i JOIN study_sessions s ON s.id=i.session_id JOIN study_timing t ON t.session_id=s.id
+        JOIN datasets d ON d.dataset_id=i.dataset_id
+        WHERE i.session_id=? AND i.item_id=? AND s.finished_at IS NULL AND t.deadline>?`)
+        .get(sessionId,questionId,Date.now());
+      if (!item) throw new Error('답안을 저장할 수 없어요. 모의고사의 남은 시간을 확인해 주세요.');
+      if (item.revision !== item.current_revision) throw new Error('학습 자료가 교체됐어요. 세션을 다시 시작하세요.');
+      const draft = answer == null ? null : JSON.stringify(answer);
+      this.db.prepare('UPDATE study_items SET draft_json=? WHERE session_id=? AND item_id=?').run(draft,sessionId,questionId);
+      if (!check || item.reveal !== 'after_question' || draft === null) return null;
+      return gradeAnswer((JSON.parse(String(item.item_json)) as StudyQuestion).data,JSON.parse(draft));
+    });
+  }
+  submitMock(sessionId: string): MockAnswerResult[] {
+    return inTransaction(this.db, () => {
+      const session = this.db.prepare(`SELECT s.finished_at FROM study_timing t JOIN study_sessions s ON s.id=t.session_id
+        WHERE s.id=?`).get(sessionId);
+      if (!session) throw new Error('모의고사를 찾을 수 없습니다.');
+      if (!session.finished_at) {
+        const drafts = this.db.prepare(`SELECT i.item_json,i.dataset_id,i.question_id,i.revision,i.draft_json,d.revision current_revision
+          FROM study_items i JOIN datasets d ON d.dataset_id=i.dataset_id
+          WHERE i.session_id=? AND i.draft_json IS NOT NULL ORDER BY i.rowid`).all(sessionId) as MockDraftRow[];
+        for (const row of drafts) {
+          if (row.revision !== row.current_revision) throw new Error('학습 자료가 교체됐어요. 세션을 다시 시작하세요.');
+          const answer: unknown = JSON.parse(row.draft_json);
+          this.recordAnswer(sessionId,row,answer,gradeAnswer((JSON.parse(row.item_json) as StudyQuestion).data,answer));
+        }
+        this.finishStudy(sessionId);
+      }
+      const answers = this.db.prepare(`SELECT i.item_id,i.item_json,a.answer_json FROM study_items i JOIN answers a
+        ON a.session_id=i.session_id AND a.dataset_id=i.dataset_id AND a.question_id=i.question_id
+        WHERE i.session_id=? ORDER BY i.rowid`).all(sessionId) as MockResultRow[];
+      return answers.map(row => {
+        const answer: unknown = JSON.parse(row.answer_json);
+        const grade = gradeAnswer((JSON.parse(row.item_json) as StudyQuestion).data,answer);
+        return {questionId:row.item_id,answer,grade};
+      });
+    });
   }
   finishStudy(sessionId: string): void {
-    if (!this.db.prepare('UPDATE study_sessions SET finished_at=? WHERE id=? AND finished_at IS NULL').run(nowIso(),sessionId).changes)
-      throw new Error('진행 중인 학습 세션을 찾을 수 없습니다.');
+    inTransaction(this.db, () => {
+      if (!this.db.prepare('UPDATE study_sessions SET finished_at=? WHERE id=? AND finished_at IS NULL').run(nowIso(),sessionId).changes)
+        throw new Error('진행 중인 학습 세션을 찾을 수 없습니다.');
+      this.db.prepare('UPDATE study_items SET draft_json=NULL WHERE session_id=? AND draft_json IS NOT NULL').run(sessionId);
+    });
   }
 
   preferences(): Preferences {

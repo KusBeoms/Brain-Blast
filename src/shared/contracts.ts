@@ -86,7 +86,7 @@ export interface StudyOptions {
   mode?: ModeName;
   datasetId?: string;
   mockId?: string;
-  review?: boolean;
+  review?: boolean | 'questions';
   quick?: boolean;
 }
 
@@ -129,7 +129,9 @@ export interface CourseDetails {
 export interface StudyOverview {
   recent: { datasetId: string; subject: string; unit: string; mode: ModeName } | null;
   due: number;
+  dueCards: number;
   nextDue: string | null;
+  nextUpcomingDue: string | null;
 }
 
 export interface GradeResult {
@@ -138,6 +140,12 @@ export interface GradeResult {
   maxScore: number;
   feedback: string;
   needsSelfGrading: boolean;
+}
+
+export interface MockAnswerResult {
+  questionId: string;
+  answer: unknown;
+  grade: GradeResult;
 }
 
 export interface BrainBlastAPI {
@@ -170,6 +178,8 @@ export interface BrainBlastAPI {
   study: {
     start(examId: string, options?: StudyOptions): Promise<StudySession>;
     answer(sessionId: string, questionId: string, answer: unknown): Promise<GradeResult>;
+    saveMockDraft(sessionId: string, questionId: string, answer: unknown, check?: boolean): Promise<GradeResult | null>;
+    submitMock(sessionId: string): Promise<MockAnswerResult[]>;
     finish(sessionId: string): Promise<void>;
     overview(examId: string): Promise<StudyOverview>;
   };

@@ -64,7 +64,7 @@ export function openDatabase(filePath: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS study_items (
       session_id TEXT NOT NULL REFERENCES study_sessions(id) ON DELETE CASCADE,
       item_id TEXT NOT NULL, dataset_id TEXT NOT NULL, question_id TEXT NOT NULL,
-      unit_id TEXT NOT NULL, revision INTEGER NOT NULL, item_json TEXT NOT NULL,
+      unit_id TEXT NOT NULL, revision INTEGER NOT NULL, item_json TEXT NOT NULL, draft_json TEXT,
       PRIMARY KEY(session_id, item_id)
     );
     CREATE TABLE IF NOT EXISTS study_timing (
@@ -83,6 +83,9 @@ export function openDatabase(filePath: string): DatabaseSync {
   `);
   if (!db.prepare('PRAGMA table_info(study_timing)').all().some(row=>row.name==='reveal')) {
     db.exec("ALTER TABLE study_timing ADD COLUMN reveal TEXT NOT NULL DEFAULT 'after_submit'");
+  }
+  if (!db.prepare('PRAGMA table_info(study_items)').all().some(row=>row.name==='draft_json')) {
+    db.exec('ALTER TABLE study_items ADD COLUMN draft_json TEXT');
   }
   const answerTable = db.prepare("SELECT sql FROM sqlite_master WHERE name='answers'").get();
   if (/UNIQUE\s*\(session_id,\s*question_id\)/i.test(String(answerTable?.sql))) {

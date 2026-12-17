@@ -71,6 +71,8 @@ function registerHandlers(): void {
   });
   handle('study:start',(_e,id,options)=>service.startStudy(id,options));
   handle('study:answer',(_e,id,question,answer)=>service.answer(id,question,answer));
+  handle('study:save-mock-draft',(_e,id,question,answer,check)=>service.saveMockDraft(id,question,answer,check));
+  handle('study:submit-mock',(_e,id)=>service.submitMock(id));
   handle('study:finish',(_e,id)=>service.finishStudy(id));
   handle('study:overview',(_e,id)=>service.overview(id));
   handle('system:preferences',()=>service.preferences());

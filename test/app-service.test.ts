@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import AdmZip from 'adm-zip';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,6 +104,37 @@ describe('AppService offline workflows', () => {
 });
 
 describe('Completed study workflows', () => {
+  it('prioritizes cards marked for later without changing quiz accuracy', () => {
+    const {db} = openService();
+    vi.useFakeTimers({toFake:['Date']});
+    const start = Date.now();
+    try {
+      const app = new AppService(db);
+      const exam = app.addSample();
+      const options = { mode:'flashcard', limit:3 } as const;
+      const questionId = 'card-1';
+      for (let round = 0; round < 3; round++) {
+        const session = app.startStudy(exam.id,options);
+        expect(app.answer(session.sessionId,questionId,{selfAssessment:'known'}).correct).toBeNull();
+        app.finishStudy(session.sessionId);
+      }
+      expect(Date.parse(app.overview(exam.id).nextDue!)).toBe(start + 180 * 60_000);
+      const session = app.startStudy(exam.id,options);
+      expect(app.answer(session.sessionId,questionId,{selfAssessment:'later'}).correct).toBeNull();
+      app.finishStudy(session.sessionId);
+      expect(Date.parse(app.overview(exam.id).nextDue!)).toBe(start + 10 * 60_000);
+      expect(app.subjectsForExam(exam.id)[0]).toMatchObject({answeredQuestions:1,gradedQuestions:0});
+      const review = app.startStudy(exam.id,{...options,limit:1});
+      expect(review.questions[0].id).toBe(questionId);
+      app.finishStudy(review.sessionId);
+      vi.setSystemTime(start + 10 * 60_000);
+      expect(app.overview(exam.id).due).toBe(1);
+      const due = app.startStudy(exam.id,{review:true});
+      expect(due.questions.map(question=>question.id)).toEqual([questionId]);
+      app.finishStudy(due.sessionId);
+    } finally { vi.useRealTimers(); db.close(); }
+  });
+
   it('keeps duplicate exam progress independent and confines answers to selected items', () => {
     const {db} = openService();
     try {
@@ -132,6 +163,86 @@ describe('Completed study workflows', () => {
       app.finishStudy(session.sessionId);
       expect(()=>app.answer(session.sessionId,'ox-1',false)).toThrow(/세션의 문항/);
     } finally {db.close();}
+  });
+
+  it('keeps editable mock drafts out of progress until submission and submits the latest answers after time expires', () => {
+    const {db} = openService();
+    vi.useFakeTimers({toFake:['Date']});
+    try {
+      const app = new AppService(db), exam = app.addSample();
+      const subject = app.subjectsForExam(exam.id)[0];
+      const session = app.startStudy(exam.id,{mode:'mock',mockId:'practice',datasetId:subject.datasetId});
+      expect(app.saveMockDraft(session.sessionId,'numeric-1',{value:5},true)).toBeNull();
+      app.saveMockDraft(session.sessionId,'numeric-1',{value:6});
+      app.saveMockDraft(session.sessionId,'quiz-1',{choiceId:'b'});
+      app.saveMockDraft(session.sessionId,'quiz-1',null);
+      app.saveMockDraft(session.sessionId,'ox-1',false);
+      expect(app.subjectsForExam(exam.id)[0].answeredQuestions).toBe(0);
+
+      const reopened = new AppService(db);
+      vi.setSystemTime(session.deadline!);
+      expect(() => reopened.saveMockDraft(session.sessionId,'numeric-1',{value:5})).toThrow(/남은 시간/);
+      const submitted = reopened.submitMock(session.sessionId);
+      expect(submitted.map(item=>[item.questionId,item.answer,item.grade.correct])).toEqual([
+        ['ox-1',false,true], ['numeric-1',{value:6},true]
+      ]);
+      expect(reopened.submitMock(session.sessionId)).toEqual(submitted);
+      expect(reopened.subjectsForExam(exam.id)[0]).toMatchObject({answeredQuestions:2,correctAnswers:2});
+      expect(db.prepare('SELECT count(*) AS count FROM study_items WHERE draft_json IS NOT NULL').get()?.count).toBe(0);
+    } finally { vi.useRealTimers(); db.close(); }
+  });
+
+  it('reveals mock feedback only on request when the reveal policy allows it and restores a saved draft from backup', async () => {
+    const {db,dir} = openService();
+    try {
+      const {saveBackup,restoreBackup} = await import('../src/services/backup');
+      const app = new AppService(db), exam = app.addSample();
+      const subject = app.subjectsForExam(exam.id)[0];
+      const session = app.startStudy(exam.id,{mode:'mock',mockId:'practice',datasetId:subject.datasetId});
+      db.prepare("UPDATE study_timing SET reveal='after_question' WHERE session_id=?").run(session.sessionId);
+      expect(app.saveMockDraft(session.sessionId,'quiz-1',{choiceId:'b'})).toBeNull();
+      expect(app.saveMockDraft(session.sessionId,'quiz-1',{choiceId:'b'},true)?.correct).toBe(true);
+      expect(app.subjectsForExam(exam.id)[0].answeredQuestions).toBe(0);
+      const file = path.join(dir,'mock-backup.sqlite3');
+      await saveBackup(db,file);
+      app.saveMockDraft(session.sessionId,'quiz-1',{choiceId:'a'});
+      restoreBackup(db,file);
+      expect(app.submitMock(session.sessionId)[0].grade.correct).toBe(true);
+    } finally { db.close(); }
+  });
+
+  it('separates due flashcards from due questions and ignores modes disabled for the subject', () => {
+    const {db} = openService();
+    vi.useFakeTimers({toFake:['Date']});
+    try {
+      const app = new AppService(db), exam = app.addSample();
+      const subject = app.subjectsForExam(exam.id)[0];
+      const flashcards = app.startStudy(exam.id,{mode:'flashcard'});
+      const cardId = flashcards.questions[0].id;
+      app.answer(flashcards.sessionId,cardId,{selfAssessment:'later'});
+      app.finishStudy(flashcards.sessionId);
+
+      const mcq = app.startStudy(exam.id,{mode:'mcq'});
+      vi.setSystemTime(Date.now() + 60_000);
+      app.answer(mcq.sessionId,mcq.questions[0].id,{choiceId:'b'});
+      app.finishStudy(mcq.sessionId);
+      vi.setSystemTime(Date.now() + 9 * 60_000);
+      const overview = app.overview(exam.id);
+      expect(overview).toMatchObject({due:1,dueCards:1});
+      expect(Date.parse(overview.nextDue!)).toBe(Date.now());
+      expect(Date.parse(overview.nextUpcomingDue!)).toBe(Date.now() + 60_000);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(app.overview(exam.id)).toMatchObject({due:2,dueCards:1,nextUpcomingDue:null});
+      const cardReview = app.startStudy(exam.id,{review:true,mode:'flashcard'});
+      expect(cardReview.questions.map(question=>question.id)).toEqual([cardId]);
+      app.finishStudy(cardReview.sessionId);
+      const questionReview = app.startStudy(exam.id,{review:'questions'});
+      expect(questionReview.questions.map(question=>question.id)).toEqual([mcq.questions[0].id]);
+      app.finishStudy(questionReview.sessionId);
+      app.setSubjectOptions(exam.id,subject.datasetId,{name:'',examNotes:'',disabledModes:['flashcard']});
+      expect(app.overview(exam.id)).toMatchObject({due:1,dueCards:0});
+    } finally { vi.useRealTimers(); db.close(); }
   });
 
   it('backs up and atomically restores persisted preferences and results', async () => {

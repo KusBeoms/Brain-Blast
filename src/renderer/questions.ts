@@ -30,40 +30,43 @@ export function pairValues(pair: unknown): [string, string] {
 export interface QuestionState {
   grade?: GradeResult;
   choice?: unknown;
-  hiddenResult?: boolean;
-  locked?: boolean;
   formAnswer?: unknown;
   steps: number;
   finished: boolean;
   ordered: number[];
   rightMatches: string[];
-  attempt?: string;
+  draftSaved?: boolean;
+  draftError?: boolean;
+  cardAssessment?: 'known' | 'later';
 }
 
 const submit = '<button type="submit" class="button primary">제출</button>';
 
-export function questionInput(question: StudyQuestion, state: QuestionState): string {
+export function questionInput(question: StudyQuestion, state: QuestionState, mock = false, canCheck = false): string {
   const q = question.data, mode = q.mode as ModeName;
-  const locked = state.locked || state.grade !== undefined || state.finished;
+  const locked = state.finished || (!mock && state.grade !== undefined);
   if (mode === 'mcq' || mode === 'ox') {
     const choices = mode === 'ox' ? [{ id: 'true', text: 'O · 맞아요' }, { id: 'false', text: 'X · 틀려요' }] :
       arr(q.choices).map(obj).map(c => ({ id: str(c.id), text: str(c.text ?? c.label ?? c.id) }));
     const correct = mode === 'ox' ? String(q.correct) : q.correctId;
     const selected = mode === 'ox' ? String(state.choice) : obj(state.choice).choiceId;
     return `<div class="options">${choices.map((choice, i) => {
-      const showCorrect = state.grade && !state.hiddenResult && choice.id === correct;
-      const showWrong = state.grade && !state.hiddenResult && !state.grade.correct && choice.id === selected;
-      return `<button type="button" class="choice action-row ${showCorrect ? 'correct' : showWrong ? 'wrong' : ''}" data-action="choose-answer" data-value="${esc(choice.id)}" ${locked ? 'disabled' : ''}><span class="choice-index">${i+1}</span>${esc(choice.text)}${showCorrect ? icon('checkQuiz') : ''}</button>`;
+      const showCorrect = state.grade && choice.id === correct;
+      const showWrong = state.grade && !state.grade.correct && choice.id === selected;
+      const chosen = choice.id === selected;
+      return `<button type="button" class="choice action-row ${showCorrect ? 'correct' : showWrong ? 'wrong' : chosen ? 'selected' : ''}" data-action="choose-answer" data-value="${esc(choice.id)}" aria-pressed="${chosen}" ${locked ? 'disabled' : ''}><span class="choice-index">${i+1}</span>${esc(choice.text)}${showCorrect ? icon('checkQuiz') : ''}</button>`;
     }).join('')}</div>`;
   }
   const freeze = locked ? 'disabled' : '';
-  const submitButton = locked ? '' : submit;
+  const submitButton = locked || (mock && !canCheck && mode !== 'ordering') ? '' : mock ?
+    `<button type="submit" class="button">${canCheck ? '답안 확인' : '이 순서로 답하기'}</button>` : submit;
   const current = str(obj(state.formAnswer).text ?? obj(state.formAnswer).value ?? state.formAnswer);
   if (mode === 'numeric' || mode === 'cloze' || mode === 'flashcard' || mode === 'image') {
     const numeric = mode === 'numeric';
     const unit = str(obj(q.numeric).unit ?? q.unit);
     const picture = mode === 'image' ? `<div class="image-question"><img id="study-image" alt="${esc(q.alt ?? q.altText ?? '문제 그림')}"><canvas id="image-mask" aria-hidden="true"></canvas></div>` : '';
-    return `<form class="answer-form" data-form="answer">${picture}<div class="inline"><input name="value" aria-label="답안" value="${esc(current)}" required ${numeric ? 'type="number" step="any"' : 'type="text"'} ${freeze}>${esc(unit)}${submitButton}</div></form>`;
+    const inputType = numeric ? mock ? 'inputmode="decimal"' : 'type="number" step="any"' : '';
+    return `<form class="answer-form" data-form="answer">${picture}<div class="inline"><input name="value" aria-label="답안" placeholder="답안을 입력하세요" value="${esc(current)}" required ${inputType} ${freeze}>${esc(unit)}${submitButton}</div></form>`;
   }
   if (mode === 'matching') {
     const pairs = arr(q.pairs).map(pairValues);
@@ -81,8 +84,8 @@ export function questionInput(question: StudyQuestion, state: QuestionState): st
   }
   if (mode === 'worked') {
     const steps = arr(q.steps ?? q.solution);
-    return `<div class="answer-form">${steps.slice(0, state.steps).map((step, i) =>
-      `<div class="worked-step"><b>${i + 1}. ${esc(stepText(step))}</b><p class="muted">${esc(obj(step).reason)}</p></div>`).join('')}${state.steps < steps.length ?
+    return `<div class="answer-form">${steps.slice(0, state.finished ? steps.length : state.steps).map((step, i) =>
+      `<div class="worked-step"><b>${i + 1}. ${esc(stepText(step))}</b><p class="muted">${esc(obj(step).reason)}</p></div>`).join('')}${!state.finished && state.steps < steps.length ?
       action('다음 단계', 'worked-step', 'button primary') : `<form data-form="answer"><textarea name="value" aria-label="확인 답안" placeholder="풀이 결과를 적어 보세요" ${freeze}>${esc(current)}</textarea>${submitButton}</form>`}</div>`;
   }
   const rows = mode === 'compare' ? arr(q.rows ?? q.criteria) : [];
@@ -96,12 +99,11 @@ export function questionInput(question: StudyQuestion, state: QuestionState): st
     `<textarea name="value" aria-label="답안" placeholder="답안을 입력하세요" required ${freeze}>${esc(current)}</textarea>`}${submitButton}</form>`;
 }
 
-export function feedbackFor(question: StudyQuestion, state: QuestionState, next: boolean, review = false): string {
+export function feedbackFor(question: StudyQuestion, state: QuestionState, next: boolean, review = false, canScore = true): string {
   const g = state.grade;
   if (!g) return '';
   const q = question.data;
-  if (state.hiddenResult) return `<div class="feedback"><p>답안을 저장했어요.</p>${action(next ? '다음 문항' : '제출 완료', 'next-question', 'button primary')}</div>`;
-  const feedback = g.correct === true ? '정답이에요!' : g.correct === false ? '정답을 확인해 보세요.' : '직접 채점해 보세요.';
+  const feedback = g.correct === true ? '정답이에요!' : g.correct === false ? '정답을 확인해 보세요.' : canScore ? '직접 채점해 보세요.' : '모범 답안을 확인해 보세요.';
   const choiceReason = arr(q.choices).map(obj).find(c => c.id === obj(state.choice).choiceId)?.reason;
   const details = [g.correct === false || g.needsSelfGrading ? answerText(q) : '', str(choiceReason), explanation(q) || g.feedback].filter(Boolean);
   const rubric = g.needsSelfGrading ? arr(q.rubric ?? q.criteria).map(entry => {
@@ -109,10 +111,10 @@ export function feedbackFor(question: StudyQuestion, state: QuestionState, next:
     return [str(item.label ?? item.criterion ?? item.text ?? entry), str(item.points) && `(${str(item.points)}점)`].filter(Boolean).join(' ');
   }).filter(Boolean) : [];
   return `<div class="feedback ${g.correct === true ? 'is-correct' : ''}">
-    <div><h3>${feedback}</h3>${details.map(line => `<p class="preserve">${esc(line)}</p>`).join('')}
+    <div><h3 tabindex="-1" data-feedback>${feedback}</h3>${details.map(line => `<p class="preserve">${esc(line)}</p>`).join('')}
     ${rubric.length ? `<ul>${rubric.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
-    ${g.needsSelfGrading && g.score === null ? `<form data-form="score" class="inline"><input type="number" aria-label="획득 점수" name="score" min="0" max="${g.maxScore}" step="any" required><span>/ ${g.maxScore}점</span>${submit}</form>` : ''}</div>
-    ${review || (g.needsSelfGrading && g.score === null) ? '' : iconButton(next ? 'down' : 'repeat', next ? '다음 문항' : '결과 보기', 'next-question')}</div>`;
+    ${canScore && g.needsSelfGrading && g.score === null ? `<form data-form="score" class="inline"><input type="number" aria-label="획득 점수" name="score" min="0" max="${g.maxScore}" step="any" required><span>/ ${g.maxScore}점</span>${submit}</form>` : ''}</div>
+    ${review || (g.needsSelfGrading && g.score === null) ? '' : action(next ? '다음 문항' : '결과 보기', 'next-question', 'button primary')}</div>`;
 }
 
 export function initialQuestionState(question: StudyQuestion): QuestionState {

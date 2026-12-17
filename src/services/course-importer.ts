@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database';
-import { imagePath, isImage, parseMock, validateContents, legacyCourse } from './course-validation';
+import { isImage, parseMock, questionImagePaths, validateContents, legacyCourse } from './course-validation';
 import { CourseManifest, ImportPreview, ImportResult, MODE_NAMES, UnitDocument } from '../shared/contracts';
 
 const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024;
@@ -177,7 +177,8 @@ export class CourseImporter {
           if (!isObject(question) || typeof question.id !== 'string') continue;
           const refs = Array.isArray(question.conceptIds) ? question.conceptIds.filter((id): id is string => typeof id === 'string')
             : typeof question.conceptId === 'string' ? [question.conceptId] : [];
-          result.set(question.id, JSON.stringify({ question, asset:assetSignatures.get(imagePath(question)), concepts: refs.sort().map(id => [id, concepts.get(id) ?? null]) }));
+          const images = questionImagePaths(question).map(file => assetSignatures.get(file));
+          result.set(question.id, JSON.stringify({ question, images, concepts: refs.sort().map(id => [id, concepts.get(id) ?? null]) }));
         }
       }
       return result;

@@ -17,7 +17,11 @@ export function gradeAnswer(q: Record<string, unknown>, answer: unknown): GradeR
     }
     case 'ox': return result(typeof answer==='boolean' && answer===q.correct,typeof q.corrected==='string' ? q.corrected : undefined);
     case 'flashcard':
-      if (a.reviewed===true) return { correct:null,score:null,maxScore,feedback:'카드를 확인했어요.',needsSelfGrading:false };
+      if (a.selfAssessment === 'known' || a.selfAssessment === 'later' || a.reviewed === true) {
+        const feedback = a.selfAssessment === 'known' ? '알고 있는 카드로 기록했어요.'
+          : a.selfAssessment === 'later' ? '나중에 다시 볼 카드로 기록했어요.' : '카드를 확인했어요.';
+        return { correct:null,score:null,maxScore,feedback,needsSelfGrading:false };
+      }
       return result(list(q.accepted).some(value=>normalize(value)===normalize(a.text ?? answer)));
     case 'cloze':
     case 'image': return result(list(q.accepted).some(value=>normalize(value)===normalize(a.text ?? answer)));

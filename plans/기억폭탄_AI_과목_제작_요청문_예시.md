@@ -33,6 +33,8 @@
 
 `modePlan`에 아래 13가지 모드를 키로 넣고 각각 `{ "status": "primary|optional|off", "reason": "근거" }` 구조로 작성하세요. 문항마다 `questions[].mode`와 `questions[].prompt`를 지정하세요. 과목에 맞는 방식만 사용하세요. 미지원 모드나 이름만 있는 모드를 활성화하지 마세요.
 
+객관식, 플래시카드, 수치형 등 모든 문항에 참고 그림을 붙일 수 있습니다. 문항의 `images`에 `[{ "file": "assets/graph.png", "alt": "꼭짓점이 표시된 이차함수 그래프" }]`처럼 ZIP 내부 경로와 대체 설명을 적으세요. 모의고사에서도 참조한 문항의 그림이 표시됩니다. 그림의 일부를 가리는 문제는 `image` 모드에 별도로 파일과 가림 좌표를 지정하세요.
+
 | 모드 | 필요한 데이터와 평가 방식 |
 | --- | --- |
 | summary | concepts의 summary, explanation, example, finalNote로 요약과 마지막 점검을 구성합니다. 별도의 문항이 아닙니다. |

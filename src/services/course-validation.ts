@@ -32,6 +32,10 @@ export function imagePath(q: Record<string, unknown>): string {
   return typeof ref === 'string' ? ref : '';
 }
 
+export function questionImagePaths(q: Record<string, unknown>): string[] {
+  return [imagePath(q), ...array(q.images).map(ref => object(ref).file)].filter(nonempty);
+}
+
 export function isImage(data: Buffer, mime: string): boolean {
   if (mime === 'image/png') return data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
   if (mime === 'image/jpeg') return data.length > 3 && data[0]===255 && data[1]===216 && data[2]===255;
@@ -43,6 +47,17 @@ function validateQuestion(q: Record<string,unknown>, label: string, assets: Set<
   const mode = q.mode as ModeName;
   if (!MODE_NAMES.includes(mode) || mode === 'summary' || mode === 'mock') bad(label,'유효한 문항 mode가 필요합니다.');
   if (q.points !== undefined && (!finite(q.points) || q.points <= 0)) bad(label,'배점은 0보다 커야 합니다.');
+  if (q.images !== undefined) {
+    if (!Array.isArray(q.images)) bad(label,'images는 그림 파일과 대체 설명을 담은 배열이어야 합니다.');
+    for (const [index, value] of array(q.images).entries()) {
+      const { file, alt } = object(value);
+      const ref = `${label} / images[${index}]`;
+      if (!nonempty(file) || !file.startsWith('assets/') || !assets.has(file)) {
+        bad(ref,'ZIP의 assets 안에 있는 PNG·JPEG·WebP 파일 경로를 file에 넣어 주세요.');
+      }
+      if (!nonempty(alt)) bad(ref,'그림의 대체 설명을 alt에 넣어 주세요.');
+    }
+  }
   switch (mode) {
     case 'mcq': {
       const ids = array(q.choices).map(c=>object(c).id);

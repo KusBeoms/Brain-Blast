@@ -31,6 +31,8 @@ const api: BrainBlastAPI = {
   study:{
     start:(id,options)=>ipcRenderer.invoke('study:start',id,options),
     answer:(id,question,answer)=>ipcRenderer.invoke('study:answer',id,question,answer),
+    saveMockDraft:(id,question,answer,check)=>ipcRenderer.invoke('study:save-mock-draft',id,question,answer,check),
+    submitMock:id=>ipcRenderer.invoke('study:submit-mock',id),
     finish:id=>ipcRenderer.invoke('study:finish',id),
     overview:id=>ipcRenderer.invoke('study:overview',id)
   },
